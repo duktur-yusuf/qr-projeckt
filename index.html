@@ -1,1 +1,1898 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hızlı QR Okuyucu ve Üretici</title>
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
 
+    :root {
+      color-scheme: light;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+      --ink: #0f172a;
+      --ink-soft: #475569;
+      --ink-muted: #64748b;
+      --glass-surface: linear-gradient(155deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.36) 100%);
+      --glass-border: rgba(255, 255, 255, 0.86);
+      --glass-shadow:
+        0 24px 52px -20px rgba(15, 23, 42, 0.16),
+        0 6px 18px -6px rgba(14, 165, 233, 0.12),
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
+        inset 0 -1px 0 rgba(148, 163, 184, 0.16);
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      position: relative;
+      min-height: 100vh;
+      min-height: 100dvh;
+      padding: 32px 20px 48px;
+      color: var(--ink);
+      background: linear-gradient(145deg, #f7fbff 0%, #e7f2ff 48%, #e4fbf7 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 13px;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Aydınlık akışkan (liquid) arka plan */
+    .liquid-bg {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      overflow: hidden;
+      pointer-events: none;
+      background: linear-gradient(140deg, #f8fbff 0%, #e8f3ff 48%, #e6faf6 100%);
+    }
+
+    .blob {
+      position: absolute;
+      border-radius: 50%;
+      will-change: transform;
+      transform: translate3d(0, 0, 0);
+    }
+
+    .blob-1 {
+      width: 66vmax;
+      height: 66vmax;
+      top: -26vmax;
+      left: -18vmax;
+      background: radial-gradient(
+        circle at 45% 45%,
+        rgba(56, 189, 248, 0.56) 0%,
+        rgba(125, 211, 252, 0.34) 36%,
+        rgba(125, 211, 252, 0) 70%
+      );
+      animation: driftA 20s ease-in-out infinite alternate;
+    }
+
+    .blob-2 {
+      width: 60vmax;
+      height: 60vmax;
+      bottom: -24vmax;
+      right: -14vmax;
+      background: radial-gradient(
+        circle at 50% 50%,
+        rgba(45, 212, 191, 0.50) 0%,
+        rgba(153, 246, 228, 0.28) 38%,
+        rgba(153, 246, 228, 0) 70%
+      );
+      animation: driftB 24s ease-in-out infinite alternate;
+    }
+
+    .blob-3 {
+      width: 52vmax;
+      height: 52vmax;
+      top: 12vmax;
+      right: -16vmax;
+      background: radial-gradient(
+        circle at 50% 50%,
+        rgba(129, 140, 248, 0.38) 0%,
+        rgba(196, 206, 255, 0.22) 38%,
+        rgba(196, 206, 255, 0) 70%
+      );
+      animation: driftC 22s ease-in-out infinite alternate;
+    }
+
+    .blob-4 {
+      width: 48vmax;
+      height: 48vmax;
+      bottom: -10vmax;
+      left: -10vmax;
+      background: radial-gradient(
+        circle at 50% 50%,
+        rgba(253, 186, 158, 0.42) 0%,
+        rgba(254, 222, 206, 0.22) 40%,
+        rgba(254, 222, 206, 0) 70%
+      );
+      animation: driftD 26s ease-in-out infinite alternate;
+    }
+
+    body.modal-open .blob {
+      animation-play-state: paused;
+    }
+
+    @keyframes driftA {
+      0% { transform: translate3d(0, 0, 0) scale(1); }
+      100% { transform: translate3d(10vmax, 6vmax, 0) scale(1.08); }
+    }
+    @keyframes driftB {
+      0% { transform: translate3d(0, 0, 0) scale(1); }
+      100% { transform: translate3d(-9vmax, -7vmax, 0) scale(1.1); }
+    }
+    @keyframes driftC {
+      0% { transform: translate3d(0, 0, 0) scale(1.04); }
+      100% { transform: translate3d(-8vmax, 9vmax, 0) scale(0.95); }
+    }
+    @keyframes driftD {
+      0% { transform: translate3d(0, 0, 0) scale(0.96); }
+      100% { transform: translate3d(9vmax, -6vmax, 0) scale(1.08); }
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(1.35rem, 3.6vw, 1.7rem);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      text-align: center;
+      color: var(--ink);
+    }
+
+    /* İnce canlı bağlantı göstergesi */
+    .sync-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      background: rgba(255, 255, 255, 0.56);
+      -webkit-backdrop-filter: blur(16px) saturate(165%);
+      backdrop-filter: blur(16px) saturate(165%);
+      box-shadow: 0 6px 16px -10px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 500;
+      color: var(--ink-soft);
+      cursor: pointer;
+      transition: background 0.18s ease, transform 0.18s ease;
+    }
+
+    .sync-pill:hover {
+      background: rgba(255, 255, 255, 0.78);
+    }
+
+    .sync-pill:active {
+      transform: scale(0.97);
+    }
+
+    .sync-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #94a3b8;
+      flex-shrink: 0;
+    }
+
+    .sync-dot.connected {
+      background: #10b981;
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+    }
+
+    .sync-dot.connecting {
+      background: #f59e0b;
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2);
+    }
+
+    .sync-dot.error {
+      background: #ef4444;
+      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.18);
+    }
+
+    .sync-panel[hidden] {
+      display: none;
+    }
+
+    .sync-panel {
+      width: min(390px, 92vw);
+      padding: 14px;
+      border-radius: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0.52) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      backdrop-filter: blur(22px) saturate(180%);
+      box-shadow:
+        0 18px 36px -16px rgba(15, 23, 42, 0.2),
+        inset 0 1px 0 rgba(255, 255, 255, 0.96);
+    }
+
+    .sync-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .sync-field label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--ink-soft);
+    }
+
+    .sync-field input {
+      width: 100%;
+      padding: 8px 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(15, 23, 42, 0.12);
+      background: rgba(255, 255, 255, 0.82);
+      color: var(--ink);
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 0.8rem;
+    }
+
+    .sync-field input:focus {
+      outline: 2px solid rgba(14, 165, 233, 0.45);
+      outline-offset: 1px;
+    }
+
+    .sync-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .sync-btn {
+      padding: 7px 13px;
+      border-radius: 999px;
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.82);
+      box-shadow: 0 4px 10px -4px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    }
+
+    .sync-btn-primary {
+      background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.4);
+    }
+
+    .sync-msg {
+      margin: 0;
+      min-height: 1.1em;
+      font-size: 0.75rem;
+      color: var(--ink-muted);
+    }
+
+    /* Parlak liquid cam düğme */
+    .liquid-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      padding: 13px 28px;
+      border: 1px solid rgba(255, 255, 255, 0.52);
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 0.96rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: #ffffff;
+      cursor: pointer;
+      overflow: hidden;
+      background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 56%, #06b6d4 100%);
+      box-shadow:
+        0 14px 30px -10px rgba(14, 165, 233, 0.55),
+        0 4px 10px -2px rgba(37, 99, 235, 0.28),
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.62),
+        inset 0 -2px 5px rgba(3, 105, 161, 0.26);
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, opacity 0.2s ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .liquid-btn::before {
+      content: "";
+      position: absolute;
+      inset: 1px 1px 48% 1px;
+      border-radius: 999px 999px 40% 40%;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0.04) 100%);
+      pointer-events: none;
+    }
+
+    .liquid-btn svg,
+    .liquid-btn span {
+      position: relative;
+      z-index: 1;
+    }
+
+    .liquid-btn:hover:not(:disabled) {
+      transform: translateY(-1px) scale(1.015);
+      box-shadow:
+        0 18px 34px -10px rgba(14, 165, 233, 0.62),
+        0 6px 14px -2px rgba(37, 99, 235, 0.32),
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.72),
+        inset 0 -2px 5px rgba(3, 105, 161, 0.26);
+    }
+
+    .liquid-btn:active:not(:disabled) {
+      transform: scale(0.965);
+    }
+
+    .liquid-btn:focus-visible,
+    .close-btn:focus-visible,
+    .tool-btn:focus-visible,
+    .sync-pill:focus-visible,
+    .sync-btn:focus-visible {
+      outline: 3px solid rgba(14, 165, 233, 0.45);
+      outline-offset: 2px;
+    }
+
+    .liquid-btn:disabled {
+      opacity: 0.62;
+      cursor: not-allowed;
+    }
+
+    #status {
+      margin: 0;
+      min-height: 1.25em;
+      font-size: 0.88rem;
+      font-weight: 500;
+      color: var(--ink-soft);
+      text-align: center;
+    }
+
+    #mainStage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 100%;
+      margin-top: 6px;
+    }
+
+    .qr-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .qr-enter {
+      animation: liquidPop 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    @keyframes liquidPop {
+      0% {
+        opacity: 0;
+        transform: translate3d(0, 12px, 0) scale(0.93);
+      }
+      100% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+    }
+
+    .qr-age {
+      color: var(--ink-soft);
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.1;
+      letter-spacing: -0.01em;
+      user-select: none;
+    }
+
+    .qr-age-main {
+      font-size: 0.76rem;
+      opacity: 0.8;
+    }
+
+    .qr-age-small {
+      font-size: 0.68rem;
+      opacity: 0.76;
+    }
+
+    /* Buzlu cam çerçeve içinde keskin beyaz QR yüzeyi */
+    .qr-frame {
+      background: var(--glass-surface);
+      border: 1px solid var(--glass-border);
+      -webkit-backdrop-filter: blur(24px) saturate(185%);
+      backdrop-filter: blur(24px) saturate(185%);
+      box-shadow: var(--glass-shadow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .qr-frame-main {
+      width: min(376px, 84vw);
+      padding: 13px;
+      border-radius: 28px;
+    }
+
+    .qr-frame-small {
+      width: clamp(122px, 29vw, 158px);
+      padding: 7px;
+      border-radius: 18px;
+      box-shadow:
+        0 14px 30px -14px rgba(15, 23, 42, 0.16),
+        0 4px 10px -4px rgba(14, 165, 233, 0.1),
+        inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    }
+
+    .qr-core {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      background: #ffffff;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.05);
+    }
+
+    .qr-frame-main .qr-core {
+      border-radius: 14px;
+    }
+
+    .qr-frame-small .qr-core {
+      border-radius: 9px;
+    }
+
+    .qr-core-empty {
+      background: rgba(255, 255, 255, 0.56);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.72);
+    }
+
+    .qr-core svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .qr-placeholder {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 18px;
+      color: var(--ink-muted);
+      font-size: 0.9rem;
+      font-weight: 500;
+      text-align: center;
+    }
+
+    .qr-placeholder svg {
+      width: 44px;
+      height: 44px;
+      opacity: 0.45;
+      color: #0284c7;
+    }
+
+    .qr-frame-small .qr-placeholder {
+      font-size: 0.75rem;
+      padding: 8px;
+      gap: 4px;
+    }
+
+    .decoded-link {
+      margin: 2px 0 0;
+      max-width: min(740px, 92vw);
+      min-height: 1.2em;
+      font-size: 0.84rem;
+      color: rgba(71, 85, 105, 0.72);
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      text-align: center;
+      word-break: break-all;
+      white-space: pre-wrap;
+    }
+
+    .history-row[hidden] {
+      display: none;
+    }
+
+    .history-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 16px 18px;
+      width: 100%;
+      max-width: 920px;
+      margin-top: 8px;
+    }
+
+    /* Açılır cam kamera penceresi */
+    .modal[hidden] {
+      display: none;
+    }
+
+    .modal {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      padding: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(226, 238, 252, 0.44);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      backdrop-filter: blur(18px) saturate(160%);
+    }
+
+    .modal-card {
+      width: min(416px, 94vw);
+      max-height: 94vh;
+      max-height: 94dvh;
+      padding: 14px;
+      border-radius: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.86) 0%, rgba(255, 255, 255, 0.62) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.92);
+      -webkit-backdrop-filter: blur(28px) saturate(190%);
+      backdrop-filter: blur(28px) saturate(190%);
+      box-shadow:
+        0 28px 64px -20px rgba(15, 23, 42, 0.25),
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.98);
+      animation: liquidPop 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 4px;
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .close-btn,
+    .tool-btn {
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      font-family: inherit;
+      font-size: 0.83rem;
+      font-weight: 600;
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.72);
+      box-shadow: 0 4px 10px -4px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      cursor: pointer;
+      transition: transform 0.18s ease, background 0.18s ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .close-btn:hover,
+    .tool-btn:hover {
+      background: rgba(255, 255, 255, 0.94);
+    }
+
+    .close-btn:active,
+    .tool-btn:active {
+      transform: scale(0.95);
+    }
+
+    .tool-btn.active {
+      background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.45);
+    }
+
+    .modal-tools[hidden],
+    .tool-btn[hidden] {
+      display: none;
+    }
+
+    .modal-tools {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding-top: 2px;
+    }
+
+    .viewer {
+      position: relative;
+      width: min(380px, 84vw, calc(84vh - 120px));
+      width: min(380px, 84vw, calc(84dvh - 120px));
+      aspect-ratio: 1 / 1;
+      border-radius: 20px;
+      overflow: hidden;
+      margin: 0 auto;
+      background: #0f172a;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+    }
+
+    #video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .roi-frame {
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      width: 82%;
+      height: 82%;
+      border-radius: 22px;
+      pointer-events: none;
+      box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.34);
+    }
+
+    .corner {
+      position: absolute;
+      width: 28px;
+      height: 28px;
+      border-color: rgba(255, 255, 255, 0.94);
+      border-style: solid;
+    }
+
+    .corner.tl { top: 0; left: 0; border-width: 3px 0 0 3px; border-top-left-radius: 20px; }
+    .corner.tr { top: 0; right: 0; border-width: 3px 3px 0 0; border-top-right-radius: 20px; }
+    .corner.bl { bottom: 0; left: 0; border-width: 0 0 3px 3px; border-bottom-left-radius: 20px; }
+    .corner.br { bottom: 0; right: 0; border-width: 0 3px 3px 0; border-bottom-right-radius: 20px; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .blob,
+      .qr-enter,
+      .modal-card {
+        animation: none !important;
+      }
+      .liquid-btn,
+      .close-btn,
+      .tool-btn,
+      .sync-pill {
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="liquid-bg" aria-hidden="true">
+    <div class="blob blob-1"></div>
+    <div class="blob blob-2"></div>
+    <div class="blob blob-3"></div>
+    <div class="blob blob-4"></div>
+  </div>
+
+  <h1>Hızlı QR Okuyucu ve Üretici</h1>
+
+  <button id="syncToggleBtn" class="sync-pill" type="button" aria-expanded="false" aria-controls="syncPanel">
+    <span id="syncDot" class="sync-dot" aria-hidden="true"></span>
+    <span id="syncLabel">Yerel mod · Canlı Bağlantı</span>
+  </button>
+
+  <div id="syncPanel" class="sync-panel" hidden>
+    <div class="sync-field">
+      <label for="relayUrlInput">Aktarım Sunucusu (wss://)</label>
+      <input id="relayUrlInput" type="url" placeholder="wss://sunucun.ornek.com" autocomplete="off" spellcheck="false" />
+    </div>
+    <div class="sync-field">
+      <label for="roomIdInput">Oda Kodu (en az 8 karakter)</label>
+      <input id="roomIdInput" type="text" autocomplete="off" spellcheck="false" />
+    </div>
+    <div class="sync-actions">
+      <button id="saveSyncBtn" class="sync-btn sync-btn-primary" type="button">Kaydet ve Bağlan</button>
+      <button id="copyRoomBtn" class="sync-btn" type="button">Oda Linkini Kopyala</button>
+    </div>
+    <p id="syncMsg" class="sync-msg"></p>
+  </div>
+
+  <button id="startBtn" class="liquid-btn" type="button">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+      <circle cx="12" cy="13" r="3" />
+    </svg>
+    <span>Kamera Aç</span>
+  </button>
+
+  <p id="status">QR okutmak için kamerayı aç.</p>
+
+  <div id="mainStage" aria-live="polite"></div>
+
+  <p id="decodedText" class="decoded-link"></p>
+
+  <div id="historyRow" class="history-row" hidden aria-label="Önceki QR kodları"></div>
+
+  <div id="cameraModal" class="modal" hidden role="dialog" aria-modal="true" aria-label="QR Kamera Tarayıcı">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span id="modalHint">Kamera başlatılıyor...</span>
+        <button id="closeBtn" class="close-btn" type="button">Kapat</button>
+      </div>
+      <div class="viewer">
+        <video id="video" autoplay playsinline muted></video>
+        <div class="roi-frame" aria-hidden="true">
+          <span class="corner tl"></span>
+          <span class="corner tr"></span>
+          <span class="corner bl"></span>
+          <span class="corner br"></span>
+        </div>
+      </div>
+      <div id="cameraTools" class="modal-tools" hidden>
+        <button id="zoomBtn" class="tool-btn" type="button" hidden>Yakınlaştır (2×)</button>
+        <button id="torchBtn" class="tool-btn" type="button" hidden>Flaş</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- QR çözme ve QR üretme kütüphaneleri -->
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+  <script>
+    // Sunucu adresini doğrudan buraya yazabilirsin (örn: "wss://sunucun.ornek.com").
+    // Boş bırakırsan sayfadaki "Canlı Bağlantı" panelinden girilen adres kullanılır.
+    const RELAY_WS_URL = window.location.protocol.startsWith("http")
+      ? `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}`
+      : "";
+
+    const syncToggleBtn = document.getElementById("syncToggleBtn");
+    const syncDot = document.getElementById("syncDot");
+    const syncLabel = document.getElementById("syncLabel");
+    const syncPanel = document.getElementById("syncPanel");
+    const relayUrlInput = document.getElementById("relayUrlInput");
+    const roomIdInput = document.getElementById("roomIdInput");
+    const saveSyncBtn = document.getElementById("saveSyncBtn");
+    const copyRoomBtn = document.getElementById("copyRoomBtn");
+    const syncMsg = document.getElementById("syncMsg");
+
+    const startBtn = document.getElementById("startBtn");
+    const closeBtn = document.getElementById("closeBtn");
+    const cameraModal = document.getElementById("cameraModal");
+    const modalHint = document.getElementById("modalHint");
+    const video = document.getElementById("video");
+    const cameraTools = document.getElementById("cameraTools");
+    const zoomBtn = document.getElementById("zoomBtn");
+    const torchBtn = document.getElementById("torchBtn");
+    const statusEl = document.getElementById("status");
+    const mainStage = document.getElementById("mainStage");
+    const decodedTextEl = document.getElementById("decodedText");
+    const historyRow = document.getElementById("historyRow");
+
+    const scanCanvas = document.createElement("canvas");
+    const scanCtx = scanCanvas.getContext("2d", { willReadFrequently: true });
+
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const textEncoder = new TextEncoder();
+    const SCAN_INTERVAL_MS = 95;
+    const QR_TTL_MS = 15000; // 15 saniyedir açık olan QR'lar silinir
+    const MAX_TEXT_BYTES = 2953;
+    const ROOM_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
+    const STORAGE_KEY_RELAY = "qr_relay_ws_url";
+
+    // Eğik, bulanık, soluk ve uzak QR kodlar için 4 geçişli tarama profili
+    const SCAN_PASSES = [
+      // 0: Normal ve eğik açılı QR (320px yerine 640px — 720p'de birebir doğal keskinlik)
+      { roi: 0.84, maxDim: 640, minDim: 0, enhance: false, sharpen: false, invert: "dontInvert" },
+      // 1: Uzaktaki ve küçük QR (merkezden %44 kırpma + büyütme + kontrast + keskinleştirme)
+      { roi: 0.44, maxDim: 520, minDim: 520, enhance: true, sharpen: true, invert: "dontInvert" },
+      // 2: Soluk, gölgeli veya kenarda kalan QR (tam kare + histogram kontrast germe)
+      { roi: 1.0, maxDim: 640, minDim: 0, enhance: true, sharpen: false, invert: "dontInvert" },
+      // 3: Bulanık, soluk veya koyu zeminli (ters) QR
+      { roi: 0.76, maxDim: 520, minDim: 0, enhance: true, sharpen: true, invert: "attemptBoth" }
+    ];
+
+    let stream = null;
+    let activeTrack = null;
+    let trackCaps = null;
+    let isZoomed = false;
+    let zoomTarget = 2;
+    let isTorchOn = false;
+    let isStarting = false;
+    let rafId = null;
+    let lastScanTime = 0;
+    let scanPassIndex = 0;
+    let scanSession = 0;
+    let tickerId = null;
+    let qrItems = [];
+
+    let nativeDetector = null;
+    let nativeBusy = false;
+    let nativeErrCount = 0;
+    let lastNativeTime = 0;
+
+    // Görüntü iyileştirme tamponları (her karede yeniden bellek ayırmaz)
+    let grayBuf = new Uint8Array(0);
+    const hist = new Uint32Array(256);
+
+    let relayUrl = "";
+    let roomId = "";
+    let socket = null;
+    let socketGen = 0;
+    let reconnectTimer = null;
+    let reconnectAttempt = 0;
+    let isUnloading = false;
+
+    async function initNativeDetector() {
+      if (nativeDetector || typeof window.BarcodeDetector !== "function") return;
+      try {
+        if (typeof window.BarcodeDetector.getSupportedFormats === "function") {
+          const formats = await window.BarcodeDetector.getSupportedFormats();
+          if (!formats.includes("qr_code")) return;
+        }
+        nativeDetector = new window.BarcodeDetector({ formats: ["qr_code"] });
+      } catch {
+        nativeDetector = null;
+      }
+    }
+
+    function ensureGrayBuf(size) {
+      if (grayBuf.length < size) {
+        grayBuf = new Uint8Array(size);
+      }
+    }
+
+    // Kontrast germe (%2 - %98) ve isteğe bağlı hafif keskinleştirme (Unsharp Mask)
+    function enhanceImageData(imageData, doSharpen) {
+      const w = imageData.width;
+      const h = imageData.height;
+      const len = w * h;
+      const data = imageData.data;
+
+      ensureGrayBuf(len);
+      hist.fill(0);
+
+      for (let i = 0, p = 0; i < len; i++, p += 4) {
+        const g = (77 * data[p] + 150 * data[p + 1] + 29 * data[p + 2]) >> 8;
+        grayBuf[i] = g;
+        hist[g]++;
+      }
+
+      const clip = Math.floor(len * 0.02);
+      let low = 0;
+      let acc = 0;
+      while (low < 255) {
+        acc += hist[low];
+        if (acc > clip) break;
+        low++;
+      }
+
+      let high = 255;
+      acc = 0;
+      while (high > low) {
+        acc += hist[high];
+        if (acc > clip) break;
+        high--;
+      }
+
+      const range = high - low;
+      if (range >= 10) {
+        const scale = 255 / range;
+        const lut = new Uint8Array(256);
+        for (let i = 0; i < 256; i++) {
+          const v = Math.round((i - low) * scale);
+          lut[i] = v < 0 ? 0 : (v > 255 ? 255 : v);
+        }
+        for (let i = 0; i < len; i++) {
+          grayBuf[i] = lut[grayBuf[i]];
+        }
+      }
+
+      if (doSharpen && range >= 16 && w > 2 && h > 2) {
+        for (let x = 0; x < w; x++) {
+          let p = x * 4;
+          const t = grayBuf[x];
+          data[p] = data[p + 1] = data[p + 2] = t;
+
+          const bi = (h - 1) * w + x;
+          p = bi * 4;
+          const b = grayBuf[bi];
+          data[p] = data[p + 1] = data[p + 2] = b;
+        }
+        for (let y = 1; y < h - 1; y++) {
+          const li = y * w;
+          let p = li * 4;
+          const l = grayBuf[li];
+          data[p] = data[p + 1] = data[p + 2] = l;
+
+          const ri = li + w - 1;
+          p = ri * 4;
+          const r = grayBuf[ri];
+          data[p] = data[p + 1] = data[p + 2] = r;
+        }
+
+        for (let y = 1; y < h - 1; y++) {
+          let i = y * w + 1;
+          let p = i * 4;
+          for (let x = 1; x < w - 1; x++, i++, p += 4) {
+            const c = grayBuf[i];
+            const avg = (grayBuf[i - 1] + grayBuf[i + 1] + grayBuf[i - w] + grayBuf[i + w]) >> 2;
+            let v = c + (((c - avg) * 3) >> 2); // c + 0.75 * (c - avg)
+            if (v < 0) v = 0;
+            else if (v > 255) v = 255;
+            data[p] = data[p + 1] = data[p + 2] = v;
+          }
+        }
+      } else {
+        for (let i = 0, p = 0; i < len; i++, p += 4) {
+          const v = grayBuf[i];
+          data[p] = data[p + 1] = data[p + 2] = v;
+        }
+      }
+    }
+
+    function readStoredRelay() {
+      try {
+        return (localStorage.getItem(STORAGE_KEY_RELAY) || "").trim();
+      } catch {
+        return "";
+      }
+    }
+
+    function writeStoredRelay(val) {
+      try {
+        if (val) {
+          localStorage.setItem(STORAGE_KEY_RELAY, val);
+        } else {
+          localStorage.removeItem(STORAGE_KEY_RELAY);
+        }
+      } catch {
+        // Gizli sekme veya kısıtlı depolama durumunda yoksay
+      }
+    }
+
+    function generateRoomId() {
+      const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      let out = "";
+      for (let i = 0; i < bytes.length; i++) {
+        out += alphabet[bytes[i] & 63];
+      }
+      return out;
+    }
+
+    function readRoomFromHash() {
+      const rawHash = window.location.hash.startsWith("#") ? window.location.hash.slice(1) : "";
+      if (!rawHash) return "";
+      const params = new URLSearchParams(rawHash);
+      const candidate = (params.get("oda") || "").trim();
+      return ROOM_ID_RE.test(candidate) ? candidate : "";
+    }
+
+    function setRoomHash(id) {
+      const target = "#oda=" + encodeURIComponent(id);
+      if (window.location.hash !== target) {
+        history.replaceState(null, "", target);
+      }
+    }
+
+    function normalizeRelayUrl(raw) {
+      const trimmed = raw.trim();
+      if (!trimmed) return { ok: true, url: "" };
+      let parsed;
+      try {
+        parsed = new URL(trimmed);
+      } catch {
+        return { ok: false, error: "Geçerli bir wss:// adresi gir." };
+      }
+      const isLocalWs =
+        parsed.protocol === "ws:" &&
+        (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1");
+      if (parsed.protocol !== "wss:" && !isLocalWs) {
+        return { ok: false, error: "Güvenlik için adres wss:// ile başlamalı." };
+      }
+      if (parsed.username || parsed.password) {
+        return { ok: false, error: "Adres içinde kullanıcı adı/şifre olmamalı." };
+      }
+      return { ok: true, url: parsed.toString() };
+    }
+
+    function setSyncStatus(state, labelText) {
+      syncDot.className = "sync-dot" + (state ? " " + state : "");
+      syncLabel.textContent = labelText;
+    }
+
+    function clearReconnectTimer() {
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    }
+
+    function closeSocket() {
+      socketGen++;
+      clearReconnectTimer();
+      if (socket) {
+        try {
+          socket.close(1000, "closed");
+        } catch {
+          // yoksay
+        }
+        socket = null;
+      }
+    }
+
+    function scheduleReconnect(myGen) {
+      clearReconnectTimer();
+      if (isUnloading || !relayUrl || !ROOM_ID_RE.test(roomId) || myGen !== socketGen) return;
+      const delay = Math.min(10000, Math.round(1500 * Math.pow(1.6, reconnectAttempt)));
+      reconnectAttempt++;
+      setSyncStatus("connecting", "Yeniden bağlanıyor...");
+      reconnectTimer = setTimeout(() => {
+        if (!isUnloading && myGen === socketGen) {
+          connectSocket();
+        }
+      }, delay);
+    }
+
+    function connectSocket() {
+      closeSocket();
+
+      if (!relayUrl) {
+        setSyncStatus("", "Yerel mod · Canlı Bağlantı");
+        return;
+      }
+      if (!ROOM_ID_RE.test(roomId)) {
+        setSyncStatus("error", "Geçersiz oda kodu");
+        return;
+      }
+
+      const myGen = socketGen;
+      let wsEndpoint;
+      try {
+        const u = new URL(relayUrl);
+        u.searchParams.set("room", roomId);
+        wsEndpoint = u.toString();
+      } catch {
+        setSyncStatus("error", "Sunucu adresi geçersiz");
+        return;
+      }
+
+      setSyncStatus("connecting", "Bağlanıyor...");
+
+      let ws;
+      try {
+        ws = new WebSocket(wsEndpoint);
+      } catch {
+        setSyncStatus("error", "Bağlantı başlatılamadı");
+        scheduleReconnect(myGen);
+        return;
+      }
+
+      socket = ws;
+
+      ws.addEventListener("open", () => {
+        if (myGen !== socketGen) return;
+        reconnectAttempt = 0;
+        setSyncStatus("connected", "Canlı bağlı · " + roomId.slice(0, 6));
+      });
+
+      ws.addEventListener("message", (event) => {
+        if (myGen !== socketGen || typeof event.data !== "string") return;
+        let msg;
+        try {
+          msg = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        if (!msg || msg.type !== "qr" || typeof msg.text !== "string" || msg.text.length === 0) return;
+
+        const bytes = textEncoder.encode(msg.text);
+        if (bytes.length > MAX_TEXT_BYTES) return;
+
+        addQrItem(
+          {
+            displayText: msg.text,
+            bytes,
+            isBinary: false
+          },
+          true
+        );
+      });
+
+      ws.addEventListener("close", (event) => {
+        if (myGen !== socketGen) return;
+        socket = null;
+        if (isUnloading) return;
+
+        if (event.code === 1008) {
+          setSyncStatus("error", "Sunucu bağlantıyı reddetti");
+          syncMsg.textContent = "Sunucudaki ALLOWED_ORIGIN veya oda kodu ayarını kontrol et.";
+          return;
+        }
+        if (event.code === 1013) {
+          setSyncStatus("error", "Oda veya sunucu dolu");
+          scheduleReconnect(myGen);
+          return;
+        }
+        scheduleReconnect(myGen);
+      });
+
+      ws.addEventListener("error", () => {
+        if (myGen !== socketGen) return;
+        setSyncStatus("error", "Bağlantı hatası");
+      });
+    }
+
+    function initSync() {
+      const hashRoom = readRoomFromHash();
+      roomId = hashRoom || generateRoomId();
+      setRoomHash(roomId);
+
+      const configured = RELAY_WS_URL.trim() || readStoredRelay();
+      const check = normalizeRelayUrl(configured);
+      relayUrl = check.ok ? check.url : "";
+
+      relayUrlInput.value = relayUrl;
+      roomIdInput.value = roomId;
+
+      if (relayUrl) {
+        connectSocket();
+      } else {
+        setSyncStatus("", "Yerel mod · Canlı Bağlantı");
+      }
+    }
+
+    function formatAge(ms) {
+      const sec = Math.max(0, Math.floor(ms / 1000));
+      return sec + " sn önce";
+    }
+
+    function stopTicker() {
+      if (tickerId !== null) {
+        clearInterval(tickerId);
+        tickerId = null;
+      }
+    }
+
+    function startTicker() {
+      if (tickerId !== null) return;
+      tickerId = setInterval(tick, 250);
+    }
+
+    function createPlaceholderContent() {
+      const wrap = document.createElement("div");
+      wrap.className = "qr-placeholder";
+
+      const icon = document.createElementNS(SVG_NS, "svg");
+      icon.setAttribute("viewBox", "0 0 24 24");
+      icon.setAttribute("fill", "none");
+      icon.setAttribute("stroke", "currentColor");
+      icon.setAttribute("stroke-width", "1.6");
+      icon.setAttribute("stroke-linecap", "round");
+      icon.setAttribute("stroke-linejoin", "round");
+      icon.setAttribute("aria-hidden", "true");
+
+      const paths = [
+        "M4 7V5a1 1 0 0 1 1-1h2",
+        "M17 4h2a1 1 0 0 1 1 1v2",
+        "M20 17v2a1 1 0 0 1-1 1h-2",
+        "M7 20H5a1 1 0 0 1-1-1v-2",
+        "M8 8h3v3H8z",
+        "M13 8h3v3h-3z",
+        "M8 13h3v3H8z",
+        "M14 14h2v2h-2z"
+      ];
+      for (const d of paths) {
+        const p = document.createElementNS(SVG_NS, "path");
+        p.setAttribute("d", d);
+        icon.appendChild(p);
+      }
+
+      const label = document.createElement("span");
+      label.textContent = "Henüz QR okutulmadı";
+
+      wrap.appendChild(icon);
+      wrap.appendChild(label);
+      return wrap;
+    }
+
+    function createQrCard(item, isMain) {
+      const wrapper = document.createElement("div");
+      wrapper.className = isMain ? "qr-item qr-item-main" : "qr-item qr-item-small";
+      if (item.isNew) {
+        wrapper.classList.add("qr-enter");
+        item.isNew = false;
+      }
+
+      const ageEl = document.createElement("span");
+      ageEl.className = isMain ? "qr-age qr-age-main" : "qr-age qr-age-small";
+      ageEl.textContent = formatAge(Date.now() - item.createdAt);
+      item.ageEl = ageEl;
+
+      const frame = document.createElement("div");
+      frame.className = isMain ? "qr-frame qr-frame-main" : "qr-frame qr-frame-small";
+
+      const core = document.createElement("div");
+      core.className = "qr-core";
+
+      if (item.svg) {
+        core.appendChild(item.svg.cloneNode(true));
+      } else {
+        core.classList.add("qr-core-empty");
+        const ph = document.createElement("span");
+        ph.className = "qr-placeholder";
+        ph.textContent = "QR kapasitesi aşıldı";
+        core.appendChild(ph);
+      }
+
+      frame.appendChild(core);
+      wrapper.appendChild(ageEl);
+      wrapper.appendChild(frame);
+      return wrapper;
+    }
+
+    function renderStage() {
+      mainStage.replaceChildren();
+      historyRow.replaceChildren();
+
+      if (qrItems.length === 0) {
+        const frame = document.createElement("div");
+        frame.className = "qr-frame qr-frame-main";
+        const core = document.createElement("div");
+        core.className = "qr-core qr-core-empty";
+        core.appendChild(createPlaceholderContent());
+        frame.appendChild(core);
+        mainStage.appendChild(frame);
+        decodedTextEl.textContent = "";
+        historyRow.hidden = true;
+        return;
+      }
+
+      const latest = qrItems[0];
+      mainStage.appendChild(createQrCard(latest, true));
+      decodedTextEl.textContent = latest.displayText;
+
+      if (qrItems.length > 1) {
+        for (let i = 1; i < qrItems.length; i++) {
+          historyRow.appendChild(createQrCard(qrItems[i], false));
+        }
+        historyRow.hidden = false;
+      } else {
+        historyRow.hidden = true;
+      }
+    }
+
+    function tick() {
+      const now = Date.now();
+      const prevCount = qrItems.length;
+      qrItems = qrItems.filter((item) => now - item.createdAt < QR_TTL_MS);
+
+      if (qrItems.length !== prevCount) {
+        renderStage();
+        if (qrItems.length === 0 && cameraModal.hidden) {
+          statusEl.textContent = "QR okutmak için kamerayı aç.";
+        }
+      }
+
+      if (qrItems.length === 0) {
+        stopTicker();
+        return;
+      }
+
+      for (const item of qrItems) {
+        if (item.ageEl) {
+          item.ageEl.textContent = formatAge(now - item.createdAt);
+        }
+      }
+    }
+
+    function getScanRegion(vw, vh, pass) {
+      const minSide = Math.min(vw, vh);
+      const cropSize = Math.min(minSide, Math.max(64, Math.floor(minSide * pass.roi)));
+      const sx = Math.floor((vw - cropSize) / 2);
+      const sy = Math.floor((vh - cropSize) / 2);
+      let dw = Math.min(cropSize, pass.maxDim);
+      if (pass.minDim > 0 && dw < pass.minDim) {
+        dw = pass.minDim;
+      }
+      dw = Math.max(64, Math.round(dw));
+      return { sx, sy, sw: cropSize, sh: cropSize, dw, dh: dw };
+    }
+
+    function bytesToBinaryString(bytes) {
+      let out = "";
+      for (let i = 0; i < bytes.length; i++) {
+        out += String.fromCharCode(bytes[i] & 0xff);
+      }
+      return out;
+    }
+
+    function buildQR(bytes, ecLevel) {
+      qrcode.stringToBytes = function (str) {
+        const arr = new Array(str.length);
+        for (let i = 0; i < str.length; i++) {
+          arr[i] = str.charCodeAt(i) & 0xff;
+        }
+        return arr;
+      };
+      const qr = qrcode(0, ecLevel);
+      qr.addData(bytesToBinaryString(bytes), "Byte");
+      qr.make();
+      return qr;
+    }
+
+    function createQrSvg(bytes) {
+      let qr;
+      try {
+        qr = buildQR(bytes, "M");
+      } catch {
+        qr = buildQR(bytes, "L");
+      }
+
+      const count = qr.getModuleCount();
+      const quietZone = 2;
+      const total = count + quietZone * 2;
+
+      let d = "";
+      for (let row = 0; row < count; row++) {
+        let col = 0;
+        while (col < count) {
+          if (qr.isDark(row, col)) {
+            const start = col;
+            while (col < count && qr.isDark(row, col)) {
+              col++;
+            }
+            const len = col - start;
+            d += "M" + (start + quietZone) + " " + (row + quietZone) + "h" + len + "v1h-" + len + "z";
+          } else {
+            col++;
+          }
+        }
+      }
+
+      const svg = document.createElementNS(SVG_NS, "svg");
+      svg.setAttribute("viewBox", "0 0 " + total + " " + total);
+      svg.setAttribute("width", "100%");
+      svg.setAttribute("height", "100%");
+      svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      svg.setAttribute("shape-rendering", "crispEdges");
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", "Yeniden üretilen QR kod");
+
+      const bg = document.createElementNS(SVG_NS, "rect");
+      bg.setAttribute("width", String(total));
+      bg.setAttribute("height", String(total));
+      bg.setAttribute("fill", "#ffffff");
+
+      const path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("d", d);
+      path.setAttribute("fill", "#000000");
+
+      svg.appendChild(bg);
+      svg.appendChild(path);
+      return svg;
+    }
+
+    function getCodePayload(code) {
+      if (code.data && code.data.length > 0) {
+        return {
+          displayText: code.data,
+          bytes: textEncoder.encode(code.data),
+          isBinary: false
+        };
+      }
+      if (code.binaryData && code.binaryData.length > 0) {
+        const raw = Array.from(code.binaryData);
+        return {
+          displayText: "[Ham ikili veri — " + raw.length + " bayt]",
+          bytes: raw,
+          isBinary: true
+        };
+      }
+      return null;
+    }
+
+    function addQrItem(payload, fromRemote) {
+      let svg = null;
+      try {
+        svg = createQrSvg(payload.bytes);
+      } catch {
+        svg = null;
+      }
+
+      const now = Date.now();
+      qrItems = qrItems.filter((item) => now - item.createdAt < QR_TTL_MS);
+      qrItems.unshift({
+        createdAt: now,
+        displayText: payload.displayText,
+        svg,
+        ageEl: null,
+        isNew: true
+      });
+
+      renderStage();
+      startTicker();
+
+      if (fromRemote) {
+        statusEl.textContent = svg ? "Diğer cihazdan QR geldi." : "Diğer cihazdan gelen QR sınırı aştı.";
+        return;
+      }
+
+      if (!svg) {
+        statusEl.textContent = "QR kod okutuldu ancak veri boyutu yeniden üretim sınırını aştı.";
+        return;
+      }
+
+      if (payload.isBinary) {
+        statusEl.textContent = "QR kod okutuldu (ikili veri yalnızca bu cihazda gösterilir).";
+        return;
+      }
+
+      if (relayUrl) {
+        if (socket && socket.readyState === WebSocket.OPEN && payload.bytes.length <= MAX_TEXT_BYTES) {
+          try {
+            socket.send(JSON.stringify({ type: "qr", text: payload.displayText }));
+            statusEl.textContent = "QR okutuldu ve odaya gönderildi.";
+          } catch {
+            statusEl.textContent = "QR okutuldu (gönderim sırasında bağlantı hatası oluştu).";
+          }
+        } else {
+          statusEl.textContent = "QR okutuldu (canlı bağlantı kurulu olmadığı için gönderilemedi).";
+        }
+      } else {
+        statusEl.textContent = "QR kod okutuldu.";
+      }
+    }
+
+    function resetCameraTools() {
+      activeTrack = null;
+      trackCaps = null;
+      isZoomed = false;
+      isTorchOn = false;
+      zoomBtn.hidden = true;
+      torchBtn.hidden = true;
+      zoomBtn.classList.remove("active");
+      torchBtn.classList.remove("active");
+      cameraTools.hidden = true;
+    }
+
+    async function setupTrackControls(mediaStream, mySession) {
+      resetCameraTools();
+      const tracks = mediaStream.getVideoTracks();
+      if (!tracks.length) return;
+      const track = tracks[0];
+      activeTrack = track;
+
+      if (typeof track.getCapabilities !== "function" || typeof track.applyConstraints !== "function") {
+        return;
+      }
+
+      let caps;
+      try {
+        caps = track.getCapabilities();
+      } catch {
+        return;
+      }
+      if (!caps || mySession !== scanSession) return;
+      trackCaps = caps;
+
+      // Destekleniyorsa sürekli otomatik odak, pozlama ve beyaz dengesini aç
+      const adv = {};
+      if (Array.isArray(caps.focusMode) && caps.focusMode.includes("continuous")) {
+        adv.focusMode = "continuous";
+      }
+      if (Array.isArray(caps.exposureMode) && caps.exposureMode.includes("continuous")) {
+        adv.exposureMode = "continuous";
+      }
+      if (Array.isArray(caps.whiteBalanceMode) && caps.whiteBalanceMode.includes("continuous")) {
+        adv.whiteBalanceMode = "continuous";
+      }
+      if (Object.keys(adv).length > 0) {
+        try {
+          await track.applyConstraints({ advanced: [adv] });
+        } catch {
+          // Cihaz reddederse sessizce devam et
+        }
+      }
+
+      if (mySession !== scanSession) return;
+
+      let showTools = false;
+      if (caps.zoom && typeof caps.zoom.max === "number" && caps.zoom.max >= 1.5) {
+        const minZ = typeof caps.zoom.min === "number" ? caps.zoom.min : 1;
+        let target = Math.min(2, caps.zoom.max);
+        if (caps.zoom.step && caps.zoom.step > 0) {
+          target = Math.round((target - minZ) / caps.zoom.step) * caps.zoom.step + minZ;
+          target = Math.min(caps.zoom.max, Math.max(minZ, target));
+        }
+        zoomTarget = target;
+        const labelVal = Number.isInteger(target) ? String(target) : target.toFixed(1);
+        zoomBtn.textContent = "Yakınlaştır (" + labelVal + "×)";
+        zoomBtn.hidden = false;
+        showTools = true;
+      }
+
+      if (caps.torch === true) {
+        torchBtn.textContent = "Flaş";
+        torchBtn.hidden = false;
+        showTools = true;
+      }
+
+      cameraTools.hidden = !showTools;
+    }
+
+    function stopCamera() {
+      scanSession++;
+      isStarting = false;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (stream) {
+        stream.getTracks().forEach((track) => track.stop());
+        stream = null;
+      }
+      resetCameraTools();
+      try {
+        video.pause();
+      } catch {
+        // yoksay
+      }
+      video.srcObject = null;
+      lastScanTime = 0;
+      lastNativeTime = 0;
+      scanPassIndex = 0;
+      cameraModal.hidden = true;
+      document.body.classList.remove("modal-open");
+      startBtn.disabled = false;
+    }
+
+    function runNativeDetect(source, mySession) {
+      if (!nativeDetector || nativeBusy) return;
+      nativeBusy = true;
+
+      nativeDetector
+        .detect(source)
+        .then((results) => {
+          nativeErrCount = 0;
+          if (!stream || mySession !== scanSession || !Array.isArray(results)) return;
+          for (const item of results) {
+            if (item && typeof item.rawValue === "string" && item.rawValue.length > 0) {
+              const bytes = textEncoder.encode(item.rawValue);
+              addQrItem(
+                {
+                  displayText: item.rawValue,
+                  bytes,
+                  isBinary: false
+                },
+                false
+              );
+              stopCamera();
+              return;
+            }
+          }
+        })
+        .catch(() => {
+          nativeErrCount++;
+          if (nativeErrCount >= 5) {
+            nativeDetector = null;
+          }
+        })
+        .finally(() => {
+          nativeBusy = false;
+        });
+    }
+
+    function loop(now, mySession) {
+      if (!stream || mySession !== scanSession) return;
+
+      if (video.paused) {
+        video.play().catch(() => {});
+      }
+
+      if (video.readyState >= video.HAVE_CURRENT_DATA && video.videoWidth > 0 && video.videoHeight > 0) {
+        // 1) Tarayıcı destekliyorsa tam kare üzerinde yerleşik motorla hızlı tarama
+        if (nativeDetector && !nativeBusy && (now < lastNativeTime || now - lastNativeTime >= 85)) {
+          lastNativeTime = now;
+          runNativeDetect(video, mySession);
+        }
+
+        // 2) Her aralıkta 4 farklı profille gelişmiş jsQR taraması
+        if (now < lastScanTime || now - lastScanTime >= SCAN_INTERVAL_MS) {
+          lastScanTime = now;
+          const pass = SCAN_PASSES[scanPassIndex];
+          scanPassIndex = (scanPassIndex + 1) % SCAN_PASSES.length;
+          let payload = null;
+
+          try {
+            const roi = getScanRegion(video.videoWidth, video.videoHeight, pass);
+            if (scanCanvas.width !== roi.dw || scanCanvas.height !== roi.dh) {
+              scanCanvas.width = roi.dw;
+              scanCanvas.height = roi.dh;
+            }
+
+            scanCtx.imageSmoothingEnabled = true;
+            if ("imageSmoothingQuality" in scanCtx) {
+              scanCtx.imageSmoothingQuality = "high";
+            }
+            scanCtx.drawImage(video, roi.sx, roi.sy, roi.sw, roi.sh, 0, 0, roi.dw, roi.dh);
+
+            const imageData = scanCtx.getImageData(0, 0, roi.dw, roi.dh);
+            if (pass.enhance) {
+              enhanceImageData(imageData, pass.sharpen);
+              // Yerleşik motor müsaitse kontrastı açılmış/keskinleşmiş kareyi de ona göster
+              if (nativeDetector && !nativeBusy) {
+                scanCtx.putImageData(imageData, 0, 0);
+                runNativeDetect(scanCanvas, mySession);
+              }
+            }
+
+            const code = jsQR(imageData.data, roi.dw, roi.dh, {
+              inversionAttempts: pass.invert
+            });
+
+            if (code) {
+              payload = getCodePayload(code);
+            }
+          } catch {
+            // Geçici kare hatasında tarama döngüsünü durdurma, sonraki kareyi dene
+          }
+
+          if (payload && stream && mySession === scanSession) {
+            addQrItem(payload, false);
+            stopCamera();
+            return;
+          }
+        }
+      }
+
+      if (stream && mySession === scanSession) {
+        rafId = requestAnimationFrame((ts) => loop(ts, mySession));
+      }
+    }
+
+    async function tryAcquireStream() {
+      const highRes = {
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
+        },
+        audio: false
+      };
+      const fallback = {
+        video: {
+          facingMode: { ideal: "environment" }
+        },
+        audio: false
+      };
+
+      try {
+        return await navigator.mediaDevices.getUserMedia(highRes);
+      } catch (err) {
+        if (err && (err.name === "OverconstrainedError" || err.name === "ConstraintNotSatisfiedError")) {
+          return await navigator.mediaDevices.getUserMedia(fallback);
+        }
+        throw err;
+      }
+    }
+
+    async function requestCameraStream(mySession) {
+      try {
+        return await tryAcquireStream();
+      } catch (err) {
+        if (err && (err.name === "NotReadableError" || err.name === "AbortError")) {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          if (mySession !== scanSession) return null;
+          return await tryAcquireStream();
+        }
+        throw err;
+      }
+    }
+
+    async function startCamera() {
+      if (stream || isStarting) return;
+
+      if (typeof jsQR !== "function" || typeof qrcode !== "function") {
+        statusEl.textContent = "Gerekli kütüphaneler yüklenemedi. İnternet bağlantını kontrol et.";
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusEl.textContent = "Kamera API'si desteklenmiyor. Dosyayı HTTPS veya localhost üzerinden aç.";
+        return;
+      }
+
+      isStarting = true;
+      const mySession = ++scanSession;
+      startBtn.disabled = true;
+      modalHint.textContent = "Kamera izni bekleniyor...";
+      cameraModal.hidden = false;
+      document.body.classList.add("modal-open");
+      statusEl.textContent = "Kamera açık...";
+
+      initNativeDetector();
+
+      try {
+        const acquiredStream = await requestCameraStream(mySession);
+
+        if (!acquiredStream || mySession !== scanSession) {
+          if (acquiredStream) {
+            acquiredStream.getTracks().forEach((track) => track.stop());
+          }
+          return;
+        }
+
+        stream = acquiredStream;
+        isStarting = false;
+        video.muted = true;
+        video.playsInline = true;
+        video.autoplay = true;
+        video.srcObject = stream;
+
+        try {
+          await video.play();
+        } catch (playErr) {
+          if (mySession !== scanSession) return;
+          if (playErr && playErr.name === "AbortError") {
+            await new Promise((resolve) => setTimeout(resolve, 120));
+            if (mySession !== scanSession) return;
+            await video.play();
+          } else {
+            throw playErr;
+          }
+        }
+
+        if (mySession !== scanSession) {
+          stopCamera();
+          return;
+        }
+
+        setupTrackControls(stream, mySession);
+
+        modalHint.textContent = "QR kodu çerçeveye göster";
+        lastScanTime = 0;
+        lastNativeTime = 0;
+        scanPassIndex = 0;
+        rafId = requestAnimationFrame((ts) => loop(ts, mySession));
+      } catch (err) {
+        if (mySession === scanSession) {
+          stopCamera();
+          statusEl.textContent = "Kamera açılamadı: " + err.message;
+        }
+      }
+    }
+
+    zoomBtn.addEventListener("click", async () => {
+      if (!activeTrack || !trackCaps || !trackCaps.zoom) return;
+      const minZ = typeof trackCaps.zoom.min === "number" ? trackCaps.zoom.min : 1;
+      const normalZ = Math.max(minZ, Math.min(1, trackCaps.zoom.max));
+      const nextZoomed = !isZoomed;
+      const desired = nextZoomed ? zoomTarget : normalZ;
+
+      try {
+        await activeTrack.applyConstraints({ advanced: [{ zoom: desired }] });
+        isZoomed = nextZoomed;
+        zoomBtn.classList.toggle("active", isZoomed);
+        const labelVal = Number.isInteger(zoomTarget) ? String(zoomTarget) : zoomTarget.toFixed(1);
+        zoomBtn.textContent = isZoomed ? "1×'e Dön" : "Yakınlaştır (" + labelVal + "×)";
+      } catch {
+        // Desteklenmeyen zoom isteğini sessizce yoksay
+      }
+    });
+
+    torchBtn.addEventListener("click", async () => {
+      if (!activeTrack || !trackCaps || trackCaps.torch !== true) return;
+      const nextTorch = !isTorchOn;
+      try {
+        await activeTrack.applyConstraints({ advanced: [{ torch: nextTorch }] });
+        isTorchOn = nextTorch;
+        torchBtn.classList.toggle("active", isTorchOn);
+        torchBtn.textContent = isTorchOn ? "Flaşı Kapat" : "Flaş";
+      } catch {
+        // Desteklenmeyen flaş isteğini sessizce yoksay
+      }
+    });
+
+    syncToggleBtn.addEventListener("click", () => {
+      const opening = syncPanel.hidden;
+      syncPanel.hidden = !opening;
+      syncToggleBtn.setAttribute("aria-expanded", String(opening));
+      syncMsg.textContent = "";
+    });
+
+    saveSyncBtn.addEventListener("click", () => {
+      const urlCheck = normalizeRelayUrl(relayUrlInput.value);
+      if (!urlCheck.ok) {
+        syncMsg.textContent = urlCheck.error;
+        return;
+      }
+      const nextRoom = roomIdInput.value.trim();
+      if (!ROOM_ID_RE.test(nextRoom)) {
+        syncMsg.textContent = "Oda kodu 8-64 karakter olmalı (harf, rakam, - veya _).";
+        return;
+      }
+
+      relayUrl = urlCheck.url;
+      roomId = nextRoom;
+      writeStoredRelay(relayUrl);
+      setRoomHash(roomId);
+      reconnectAttempt = 0;
+      syncMsg.textContent = relayUrl ? "Ayarlar kaydedildi, bağlanılıyor..." : "Yerel moda geçildi.";
+      connectSocket();
+    });
+
+    copyRoomBtn.addEventListener("click", async () => {
+      const shareUrl = window.location.origin + window.location.pathname + "#oda=" + encodeURIComponent(roomId);
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        syncMsg.textContent = "Oda bağlantısı panoya kopyalandı.";
+      } catch {
+        syncMsg.textContent = "Kopyalanamadı. Adres çubuğundaki linki elle kopyala.";
+      }
+    });
+
+    window.addEventListener("hashchange", () => {
+      const nextRoom = readRoomFromHash();
+      if (nextRoom && nextRoom !== roomId) {
+        roomId = nextRoom;
+        roomIdInput.value = roomId;
+        reconnectAttempt = 0;
+        connectSocket();
+      }
+    });
+
+    startBtn.addEventListener("click", startCamera);
+
+    closeBtn.addEventListener("click", () => {
+      stopCamera();
+      statusEl.textContent = qrItems.length > 0 ? "Kamera kapatıldı." : "QR okutmak için kamerayı aç.";
+    });
+
+    cameraModal.addEventListener("click", (e) => {
+      if (e.target === cameraModal) {
+        stopCamera();
+        statusEl.textContent = qrItems.length > 0 ? "Kamera kapatıldı." : "QR okutmak için kamerayı aç.";
+      }
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !cameraModal.hidden) {
+        stopCamera();
+        statusEl.textContent = qrItems.length > 0 ? "Kamera kapatıldı." : "QR okutmak için kamerayı aç.";
+      }
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        if (qrItems.length > 0) tick();
+        if (relayUrl && (!socket || socket.readyState === WebSocket.CLOSED)) {
+          reconnectAttempt = 0;
+          connectSocket();
+        }
+      }
+    });
+
+    window.addEventListener("pageshow", () => {
+      isUnloading = false;
+      if (relayUrl && (!socket || socket.readyState === WebSocket.CLOSED)) {
+        connectSocket();
+      }
+    });
+
+    window.addEventListener("pagehide", () => {
+      isUnloading = true;
+      stopCamera();
+      stopTicker();
+      closeSocket();
+    });
+
+    initNativeDetector();
+    initSync();
+    renderStage();
+  </script>
+</body>
+</html>
